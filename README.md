@@ -1,6 +1,5 @@
-<<<<<<< HEAD
 # myparty
-a simple watch party app
+a simple watch party app | made by prompting claude
 =======
 # Watch Party
 
@@ -37,4 +36,3 @@ In host-only rooms only the host can show or close photos.
 ## Not built yet
 HLS segment cache, "pause for buffering", host transfer, approved-users permission mode, queue/reactions/subtitles.
 The client is plain JS (no build step); the sync engine and players are already framework-free, so a React UI can be layered on.
->>>>>>> 5de766b (first commit)

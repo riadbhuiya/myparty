@@ -37,11 +37,11 @@ aside{display:flex;flex-direction:column;background:#1b1e26;min-height:0;min-wid
 .msg.mine .act{justify-content:flex-end}
 .act button{min-height:34px;min-width:34px;padding:2px 6px;background:transparent;border:0;font-size:22px;line-height:1;border-radius:8px}
 .act button:hover{background:#2a2f3a}
-#typing{font-size:12px;color:#8a90a0;padding:0 10px;min-height:16px}
+#typing{font-size:12px;color:#fff;padding:0 10px;min-height:16px}
 #replybar{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:4px 10px;font-size:12px;background:#252a35;margin:0 8px;border-radius:8px}
 #replybar button{min-height:0;padding:0 8px;background:transparent;border:0}
 #emojis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;padding:6px;margin:0 8px 6px;background:#252a35;border-radius:8px;max-height:150px;overflow:auto}
-#emojis button{min-height:0;background:transparent;border:0;font-size:20px;padding:2px}
+#emojis button{min-height:0;background:transparent;border:0;font-size:20px;margin:2px 0}
 #host{padding:6px 8px;border-top:1px solid #2a2f3a;font-size:13px}#host summary{cursor:pointer;padding:4px 0}
 #host .hg{display:flex;flex-wrap:wrap;gap:8px;padding-top:6px}#host select,#host input{min-height:36px;padding:6px}
 #chatbtn{display:none}#chatbadge{background:#ff5a5a;border-radius:99px;font-size:11px;padding:0 6px;margin-left:6px}

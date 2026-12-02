@@ -203,5 +203,5 @@ setInterval(() => {
   for (const [id, r] of R.rooms) if (!r.users.size && Date.now() - r.emptySince > 600000) { R.rooms.delete(id); P.dropRoom(id); }
 }, 60000).unref();
 
-const port = +process.env.PORT || 3000, hostAddr = process.env.HOST || '0.0.0.0';
+const port = +process.env.PORT || 8080, hostAddr = process.env.HOST || '0.0.0.0';
 server.listen(port, hostAddr, () => console.log(`MyParty running on http://${hostAddr}:${port}`));

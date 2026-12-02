@@ -197,7 +197,7 @@ function connect(creds, fail) {
   }
   setInterval(renderTyping, 1000);
   const collapsed = () => $('#side') && $('#side').classList.contains('collapsed');
-  function badge() { const b = $('#chatbadge'); if (b) { b.textContent = unread || ''; b.hidden = !unread; } document.title = (unread ? `(${unread}) ` : '') + 'Watch Party'; }
+  function badge() { const b = $('#chatbadge'); if (b) { b.textContent = unread || ''; b.hidden = !unread; } document.title = (unread ? `(${unread}) ` : '') + 'MyParty'; }
   function bump() { if (document.hidden || collapsed()) { unread++; badge(); } }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !collapsed()) { unread = 0; badge(); } });
 
@@ -261,7 +261,7 @@ function connect(creds, fail) {
       <details id="host" hidden><summary>Host settings</summary><div class="hg">
         <div style="width:100%">Room password: <code id="pwshow"></code></div>
         <select id="perm"><option value="host">Host only</option><option value="everyone">Everyone controls</option></select>
-        <select id="q"><option>480</option><option>720</option><option>1080</option><option value="4320">Best</option></select>
+        <select id="q"><option>480</option><option>720</option><option value="4320">Best</option></select>
         <label><input type="checkbox" id="lock" style="min-height:0"> Lock</label>
         <input id="npw" type="password" placeholder="New password"><button type="button" class="sec" id="setpw">Set</button>
       </div></details></aside></div>`;
