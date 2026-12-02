@@ -1,7 +1,6 @@
 # myparty
 a simple watch party app | made by prompting claude
 =======
-# Watch Party
 
 Self-hosted watch party. Friends open a link, everyone's playback stays in sync.
 Sources: YouTube (embed), direct .mp4/.webm/.m3u8 links, and site links via yt-dlp + server-side proxy.
