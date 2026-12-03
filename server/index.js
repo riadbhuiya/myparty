@@ -8,6 +8,7 @@ const PUB = path.join(__dirname, '..', 'public');
 
 // Only the admin can create rooms. If ADMIN_PASSWORD is missing/short, a random one is generated for this run.
 let ADMIN = process.env.ADMIN_PASSWORD || '';
+if (ADMIN.length >= 8) console.log(`Admin password loaded from environment (${ADMIN.length} characters).`);
 if (ADMIN.length < 8) {
   ADMIN = crypto.randomBytes(9).toString('base64url');
   console.log(`\n  ADMIN_PASSWORD not set (or under 8 chars). Temporary admin password for this run:\n  ${ADMIN}\n  Put ADMIN_PASSWORD=... (8+ chars) in .env to keep one.\n`);
@@ -33,13 +34,15 @@ const ipOf = (addr, h) => (isLoop(addr) && h['cf-connecting-ip']) || addr;   // 
 const bucket = () => { let t = 10, last = Date.now(); return (cost = 1) => { const n = Date.now(); t = Math.min(10, t + (n - last) / 1000 * 2); last = n; if (t < cost) return false; t -= cost; return true; }; };
 
 app.post('/api/rooms', (req, res) => {
-  if (!hit('admin:' + ipOf(req.socket.remoteAddress, req.headers), 8, 60000)) return res.status(429).json({ error: 'Too many attempts. Wait a minute.' });
+  const ip = ipOf(req.socket.remoteAddress, req.headers);
+  if (!hit('admin:' + ip, 8, 60000)) { console.log(`[create] refused: too many attempts from ${ip}`); return res.status(429).json({ error: 'Too many attempts. Wait a minute.' }); }
   const b = req.body || {};
-  if (!safeEq(b.adminPassword || '', ADMIN)) return res.status(401).json({ error: 'Wrong admin password' });
+  if (!safeEq(b.adminPassword || '', ADMIN)) { console.log(`[create] refused: wrong admin password from ${ip}`); return res.status(401).json({ error: 'Wrong admin password' }); }
   let pw = typeof b.password === 'string' ? b.password.slice(0, 100) : '';
-  if (pw && pw.length < 8) return res.status(400).json({ error: 'Room password must be at least 8 characters' });
+  if (pw && pw.length < 8) { console.log('[create] refused: room password under 8 characters'); return res.status(400).json({ error: 'Room password must be at least 8 characters' }); }
   if (!pw) pw = genPw();   // every room always has a password
   const r = R.create(pw);
+  console.log(`[create] room ${r.id.slice(0, 4)}... created`);
   res.json({ roomId: r.id, hostKey: r.hostKey, password: pw });
 });
 app.get('/api/rooms/:id/public', (req, res) => {
@@ -117,7 +120,7 @@ io.on('connection', sock => {
     const idn = R.identity(r, clientId);
     room = r; user = { id: sock.id, clientId, uid: idn.uid, color: idn.color, name: R.cleanName(p.name), isHost, token: crypto.randomBytes(16).toString('base64url') };
     r.users.set(sock.id, user); sock.join(r.id);
-    ack({ ok: true, you: { id: sock.id, uid: user.uid, color: user.color, isHost, uploadToken: user.token }, chat: r.chat.map(R.pub), emoji: R.EMOJI });
+    ack({ ok: true, you: { id: sock.id, uid: user.uid, color: user.color, isHost, uploadToken: user.token }, chat: r.chat.map(R.pub), emoji: R.EMOJI, seen: Object.fromEntries(r.seen) });
     say(user.name + ' joined'); pushUsers(); sock.emit('state', stateOf(r));
   });
 
@@ -157,10 +160,24 @@ io.on('connection', sock => {
       image = { id: String(p.imageId), mime: im.mime };
     }
     if (!text && !image) return;
-    const t = p.replyTo && room.chat.find(x => x.id === +p.replyTo && !x.system);
-    if (t) replyTo = { id: t.id, from: t.from, text: String(t.text || '').slice(0, 80), image: !!t.image };
+    const t = p.replyTo && room.chat.find(x => x.id === +p.replyTo && !x.system && !x.deleted);
+    if (t) replyTo = R.snap(t);
     io.to(room.id).emit('chat', R.pub(R.addMsg(room, { uid: user.uid, from: user.name, color: user.color, text, image, replyTo })));
   }));
+  sock.on('edit', guard(p => {   // authors edit their own messages
+    const ups = R.editMsg(room, +(p && p.id), user.uid, p && p.text);
+    if (ups) for (const u of ups) io.to(room.id).emit('msgupdate', u);
+  }));
+  sock.on('delete', guard(p => {   // authors delete their own; the host can delete any
+    const r = R.deleteMsg(room, +(p && p.id), user.uid, user.isHost);
+    if (!r) return;
+    for (const u of r.updates) io.to(room.id).emit('msgupdate', u);
+    if (r.overlayCleared) push();
+  }));
+  sock.on('seen', guard(upTo => {   // "I have seen messages up to N"
+    const v = R.markSeen(room, user.uid, upTo);
+    if (v) sock.to(room.id).emit('seen', { uid: user.uid, upTo: v });
+  }, 0.5));
   sock.on('typing', guard(() => sock.to(room.id).emit('typing', { uid: user.uid, name: user.name }), 0.5));
   sock.on('react', guard(p => {
     const m = p && R.toggleReaction(room, +p.id, String(p.emoji), user.uid);

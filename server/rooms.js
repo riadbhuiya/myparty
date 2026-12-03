@@ -13,7 +13,7 @@ function create(password) {
     locked: false, perm: 'host', fails: [], quality: +process.env.MAX_HEIGHT || 720,
     video: null, vseq: 0, playback: { status: 'paused', position: 0, updatedAt: Date.now(), speed: 1, version: 0 },
     users: new Map(), blocked: new Set(), chat: [], emptySince: Date.now(),
-    ids: new Map(), mseq: 0, images: new Map(), imageBytes: 0, overlay: null,
+    ids: new Map(), seen: new Map(), mseq: 0, images: new Map(), imageBytes: 0, overlay: null,
   };
   rooms.set(id, r); return r;
 }
@@ -37,17 +37,49 @@ function addMsg(r, base) {
   return m;
 }
 const pub = m => ({
-  id: m.id, ts: m.ts, system: !!m.system, uid: m.uid, from: m.from, color: m.color, text: m.text,
+  id: m.id, ts: m.ts, system: !!m.system, edited: !!m.edited, deleted: !!m.deleted, uid: m.uid, from: m.from, color: m.color, text: m.text,
   replyTo: m.replyTo || null, image: m.image || null,
   reactions: Object.fromEntries([...m.reactions].map(([e, s]) => [e, [...s]])),
 });
 function toggleReaction(r, msgId, emoji, uid) {
   const m = r.chat.find(x => x.id === msgId);
-  if (!m || m.system || !EMOJI.includes(emoji)) return null;
+  if (!m || m.system || m.deleted || !EMOJI.includes(emoji)) return null;
   let s = m.reactions.get(emoji); if (!s) { s = new Set(); m.reactions.set(emoji, s); }
   s.has(uid) ? s.delete(uid) : s.add(uid);
   if (!s.size) m.reactions.delete(emoji);
   return pub(m);
+}
+
+// reply-quote snapshot, kept in sync when the original is edited or deleted
+const snap = m => ({ id: m.id, from: m.from, text: m.deleted ? '' : String(m.text || '').slice(0, 80), image: !m.deleted && !!m.image, deleted: !!m.deleted });
+function refreshQuotes(r, m) { const out = []; for (const x of r.chat) if (x.replyTo && x.replyTo.id === m.id) { x.replyTo = snap(m); out.push(x); } return out; }
+function editMsg(r, id, uid, text) {   // only the author can edit; returns messages to re-send, or null
+  const m = r.chat.find(x => x.id === id);
+  if (!m || m.system || m.deleted || m.uid !== uid) return null;
+  text = cleanText(text);
+  if (!text && !m.image) return null;
+  m.text = text; m.edited = true;
+  return [m, ...refreshQuotes(r, m)].map(pub);
+}
+function deleteMsg(r, id, uid, isHost) {   // author or host; really removes text, reactions and the stored image
+  const m = r.chat.find(x => x.id === id);
+  if (!m || m.system || m.deleted || (m.uid !== uid && !isHost)) return null;
+  let overlayCleared = false;
+  if (m.image) {
+    const im = r.images.get(m.image.id);
+    if (im) { r.images.delete(m.image.id); r.imageBytes -= im.buf.length; }
+    if (r.overlay && r.overlay.id === m.image.id) { r.overlay = null; overlayCleared = true; }
+  }
+  m.deleted = true; m.text = ''; m.image = null; m.replyTo = null; m.reactions = new Map();
+  return { updates: [m, ...refreshQuotes(r, m)].map(pub), overlayCleared };
+}
+
+// read receipts: one "seen up to message N" number per person (only ever increases)
+function markSeen(r, uid, upTo) {
+  upTo = +upTo;
+  if (!Number.isInteger(upTo) || upTo <= 0 || upTo > r.mseq) return null;
+  if (upTo <= (r.seen.get(uid) || 0)) return null;
+  r.seen.set(uid, upTo); return upTo;
 }
 
 // ---- images (memory only) ----
@@ -72,4 +104,4 @@ function storeImage(r, buf, uid) {
   }
   return { id, mime };
 }
-module.exports = { identity, addMsg, pub, toggleReaction, sniff, storeImage, EMOJI, PALETTE, rooms, create, hash, verify, cleanName, cleanText, position, setPlayback, hostKeyOk };
+module.exports = { markSeen, snap, editMsg, deleteMsg, identity, addMsg, pub, toggleReaction, sniff, storeImage, EMOJI, PALETTE, rooms, create, hash, verify, cleanName, cleanText, position, setPlayback, hostKeyOk };

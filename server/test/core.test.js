@@ -53,3 +53,35 @@ test('user colors are stable per client and differ between clients', () => {
   const r = R.create('password123'), a = R.identity(r, 'c1'), b = R.identity(r, 'c2');
   assert.equal(R.identity(r, 'c1').uid, a.uid); assert.notEqual(a.color, b.color); assert.notEqual(a.uid, b.uid);
 });
+
+test('edit: only the author, keeps quotes in sync', () => {
+  const r = R.create('password123'), a = R.addMsg(r, { uid: 'a', from: 'A', text: 'first' });
+  const b = R.addMsg(r, { uid: 'b', from: 'B', text: 'reply', replyTo: R.snap(a) });
+  assert.equal(R.editMsg(r, a.id, 'b', 'hacked'), null);
+  const ups = R.editMsg(r, a.id, 'a', '  fixed  ');
+  assert.equal(ups[0].text, 'fixed'); assert.equal(ups[0].edited, true);
+  assert.equal(ups.find(u => u.id === b.id).replyTo.text, 'fixed');
+  assert.equal(R.editMsg(r, a.id, 'a', '   '), null);   // can't blank a text-only message
+});
+test('delete: author or host, scrubs text, quotes, reactions and the image', () => {
+  const r = R.create('password123'), img = R.storeImage(r, Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF]), Buffer.alloc(50)]), 'a');
+  const m = R.addMsg(r, { uid: 'a', from: 'A', text: 'secret', image: { id: img.id, mime: img.mime } });
+  const q = R.addMsg(r, { uid: 'b', from: 'B', text: 'ok', replyTo: R.snap(m) });
+  R.toggleReaction(r, m.id, '👍', 'b'); r.overlay = { id: img.id, by: 'A' };
+  assert.equal(R.deleteMsg(r, m.id, 'zzz', false), null);              // stranger
+  const res = R.deleteMsg(r, m.id, 'x', true);                          // host
+  assert.ok(res.overlayCleared); assert.equal(r.overlay, null);
+  assert.ok(!r.images.has(img.id)); assert.equal(r.imageBytes, 0);
+  const pm = res.updates.find(u => u.id === m.id);
+  assert.equal(pm.deleted, true); assert.equal(pm.text, ''); assert.equal(pm.image, null); assert.deepEqual(pm.reactions, {});
+  const pq = res.updates.find(u => u.id === q.id); assert.equal(pq.replyTo.deleted, true); assert.equal(pq.replyTo.text, '');
+  assert.equal(R.toggleReaction(r, m.id, '🔥', 'b'), null);             // no reacting to deleted
+  assert.equal(R.editMsg(r, m.id, 'a', 'x'), null); assert.equal(R.deleteMsg(r, m.id, 'a', false), null);
+});
+
+test('read receipts only move forward and reject bad values', () => {
+  const r = R.create('password123'); R.addMsg(r, { uid: 'a', from: 'A', text: '1' }); R.addMsg(r, { uid: 'a', from: 'A', text: '2' }); R.addMsg(r, { uid: 'a', from: 'A', text: '3' });
+  assert.equal(R.markSeen(r, 'b', 2), 2); assert.equal(R.markSeen(r, 'b', 1), null); assert.equal(R.markSeen(r, 'b', 2), null);
+  assert.equal(R.markSeen(r, 'b', 3), 3); assert.equal(R.markSeen(r, 'b', 99), null); assert.equal(R.markSeen(r, 'b', 'x'), null); assert.equal(R.markSeen(r, 'b', -1), null);
+  assert.equal(r.seen.get('b'), 3);
+});

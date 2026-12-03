@@ -67,3 +67,20 @@ aside{display:flex;flex-direction:column;background:#1b1e26;min-height:0;min-wid
   #chatbtn{display:inline-block}
   aside.collapsed #log,aside.collapsed #typing,aside.collapsed #replybar,aside.collapsed #cf,aside.collapsed #emojis{display:none}
 }
+
+/* message edit/delete + confirm dialog */
+.bubble.gone{font-style:italic;opacity:.7;background:transparent;border:1px dashed #3a3d45}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.modal .box{background:#1b1e26;border-radius:12px;padding:18px;max-width:320px;width:100%;display:flex;flex-direction:column;gap:14px}
+.modal .btns{display:flex;gap:8px;justify-content:flex-end}
+/* keep the video in view while the phone keyboard is open: the room always fits the visible area */
+html.inroom,html.inroom body{position:fixed;inset:0;width:100%;overflow:hidden}
+html.inroom #room{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);overflow:hidden;overflow:clip}
+@media(max-width:800px){
+  #stage{max-height:calc(var(--vvh,100dvh)*.45)}
+  #room.kb #lf,#room.kb #tools,#room.kb #users{display:none}
+}
+
+/* read receipts */
+.seenlbl{font-size:11px;color:#8a90a0;margin-top:2px}
+.rcpt{min-height:0;padding:2px 8px;border-radius:99px;font-size:12px;background:#252a35;border-color:#333948;white-space:nowrap}

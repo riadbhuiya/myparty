@@ -6,7 +6,7 @@ termux-wake-lock 2>/dev/null || true
 [ -f .env ] || cp .env.example .env
 npm start > server.log 2>&1 & SP=$!
 sleep 2
-cloudflared tunnel --url http://localhost:3000 > tunnel.log 2>&1 & TP=$!
+cloudflared tunnel --url http://127.0.0.1:8080 > tunnel.log 2>&1 & TP=$!
 trap 'kill $SP $TP 2>/dev/null; termux-wake-unlock 2>/dev/null' EXIT INT TERM
 echo "Waiting for the tunnel URL..."
 for i in $(seq 1 40); do
