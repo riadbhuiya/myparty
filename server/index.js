@@ -18,10 +18,10 @@ const safeEq = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
 const genPw = () => crypto.randomBytes(8).toString('base64url');
 
 const CSP = "default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com https://cdnjs.cloudflare.com; " +
-  "frame-src https://www.youtube.com https://www.youtube-nocookie.com; media-src * blob: data:; img-src * data: blob:; " +
+  "worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; media-src * blob: data:; img-src * data: blob:; " +
   "style-src 'self' 'unsafe-inline'; connect-src 'self' http: https: ws: wss:";
 app.disable('x-powered-by');
-app.use((q, s, n) => { s.set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); n(); });
+app.use((q, s, n) => { s.set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); n(); });
 app.use(express.json({ limit: '2kb' }));
 app.use(express.static(PUB));
 
@@ -96,6 +96,7 @@ io.on('connection', sock => {
   const pushUsers = () => io.to(room.id).emit('users', usersOf(room));
   const say = text => io.to(room.id).emit('chat', R.pub(R.addMsg(room, { system: true, text })));
   const can = () => user.isHost || room.perm === 'everyone';
+  const deny = () => sock.emit('error', { message: 'Only the host can do that (this room is host-only).' });
   const guard = (fn, cost = 1) => (...a) => {
     if (!room || !user || !room.users.has(sock.id) || !ok(cost)) return;
     Promise.resolve().then(() => fn(...a)).catch(e => sock.emit('error', { message: e.message }));
@@ -116,7 +117,11 @@ io.on('connection', sock => {
       if (r.fails.length >= 10) return ack({ error: 'Too many wrong passwords. Room is closed to new joins for a few minutes.' });
       if (r.pw && !R.verify(String(p.password || ''), r.pw)) { r.fails.push(Date.now()); return ack({ error: 'Wrong password' }); }
     }
-    for (const [id, u] of r.users) if (u.clientId === clientId) r.users.delete(id);
+    for (const [id, u] of r.users) if (u.clientId === clientId) {
+      r.users.delete(id);
+      const old = io.sockets.sockets.get(id);
+      if (old && old !== sock) { old.emit('replaced'); old.disconnect(true); }
+    }
     const idn = R.identity(r, clientId);
     room = r; user = { id: sock.id, clientId, uid: idn.uid, color: idn.color, name: R.cleanName(p.name), isHost, token: crypto.randomBytes(16).toString('base64url') };
     r.users.set(sock.id, user); sock.join(r.id);
@@ -132,15 +137,16 @@ io.on('connection', sock => {
     }));
   }
   sock.on('load', guard(async url => {
-    if (!can()) return;
+    if (!can()) return deny();
     await loadVideo(room, String(url).slice(0, 2000), false); push();
   }, 4));
   sock.on('clear', guard(() => {
-    if (!can()) return;
+    if (!can()) return deny();
     room.video = null; room.overlay = null; R.setPlayback(room, 'paused', 0); push();
   }));
   sock.on('reload', guard(async () => {   // re-resolve (fresh links) and keep the current position, paused
-    if (!can() || !room.video || !room.video.sourceUrl) return;
+    if (!can()) return deny();
+    if (!room.video || !room.video.sourceUrl) return;
     await loadVideo(room, room.video.sourceUrl, true); push();
   }, 4));
   sock.on('loadfailed', guard(vid => {
@@ -184,11 +190,12 @@ io.on('connection', sock => {
     if (m) io.to(room.id).emit('reaction', { id: m.id, reactions: m.reactions });
   }));
   sock.on('showimage', guard(id => {   // put a chat photo on everyone's player (needs control permission)
-    if (!can() || !room.images.has(String(id))) return;
+    if (!can()) return deny();
+    if (!room.images.has(String(id))) return;
     if (room.playback.status === 'playing') R.setPlayback(room, 'paused', R.position(room.playback));
     room.overlay = { id: String(id), by: user.name }; push();
   }));
-  sock.on('closeimage', guard(() => { if (!can()) return; room.overlay = null; push(); }));
+  sock.on('closeimage', guard(() => { if (!can()) return deny(); room.overlay = null; push(); }));
 
   const host = (name, fn, cost) => sock.on(name, guard(a => { if (user.isHost) return fn(a); }, cost));
   host('perm', m => { room.perm = m === 'host' ? 'host' : 'everyone'; push(); });

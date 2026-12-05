@@ -50,7 +50,7 @@ class YouTubePlayer {
         events: {
           onReady: () => { this.ready = true; this.poll = setInterval(() => this.tick(), 500); emit('ready'); },
           onStateChange: e => { if (e.data === 1) emit('play'); else if (e.data === 2) emit('pause'); },
-          onError: () => emit('error'),
+          onError: ev => emit('error', ev && ev.data),
         },
       });
     });
@@ -117,13 +117,16 @@ async function roomPage(id) {
   $('#join').onclick = () => {
     if (!$('#age').checked) return $('#err').textContent = 'You must confirm you are 18 or older.';
     localStorage.name = $('#name').value;
-    connect({ roomId: id, name: $('#name').value, password: $('#pw') ? $('#pw').value : '', clientId, hostKey }, e => $('#err').textContent = e);
+    $('#join').disabled = true; $('#err').textContent = '';
+    connect({ roomId: id, name: $('#name').value, password: $('#pw') ? $('#pw').value : '', clientId, hostKey },
+      e => { $('#err').textContent = e; $('#join').disabled = false; }, e => $('#err').textContent = e);
   };
 }
 
 /* ---------------- room: socket + sync engine + UI ---------------- */
-function connect(creds, fail) {
-  const sock = io(), roomId = creds.roomId;
+function connect(creds, fail, status) {
+  if (window.__mpSock) return;   // never open a second connection from the same page (double tap on Join)
+  const sock = io(), roomId = creds.roomId; window.__mpSock = sock;
   let built = false, cur = null, curVid = undefined, me = null, perm = 'everyone', lastVideo = null, lastOverlay = null;
   const canCtl = () => me.isHost || perm === 'everyone';
   const msgs = new Map(), typers = new Map();
@@ -197,7 +200,8 @@ function connect(creds, fail) {
         tb('✕', 'Close', () => buildActions(m, act)));
     }));
   }
-  function renderMsg(m) {
+  function renderMsg(m) { const n = renderMsg0(m); n.dataset.id = m.id; return n; }
+  function renderMsg0(m) {
     if (m.system) return el('div', 'sys', m.text);
     const mine = m.uid === me.uid, row = el('div', 'msg' + (mine ? ' mine' : '')), b = el('div', 'bubble');
     row.dataset.mid = m.id;
@@ -219,7 +223,7 @@ function connect(creds, fail) {
     return row;
   }
   function addChat(m) {
-    const l = logEl(); if (!l) return;
+    const l = logEl(); if (!l || l.querySelector('[data-id="' + m.id + '"]')) return;   // duplicate guard
     const stick = (m.uid === me.uid) || l.scrollHeight - l.scrollTop - l.clientHeight < 150;
     const node = renderMsg(m); if (stick) node.dataset.stick = '1';
     msgs.set(m.id, { m, node }); l.append(node); watch(node);
@@ -300,9 +304,13 @@ function connect(creds, fail) {
   /* ---- video + overlay ---- */
   function loadVideo(v) {
     if (cur) cur.destroy(); cur = null; $('#stage').innerHTML = ''; if (!v) return;
-    const emit = e => {
+    const emit = (e, info) => {
       if (e === 'ready') sync.apply();
-      else if (e === 'error') { sock.emit('loadfailed', v.vid); note('Video had a problem loading'); }
+      else if (e === 'error') {
+        sock.emit('loadfailed', v.vid);
+        const why = { 2: 'bad video link', 5: 'player error', 100: 'video not found or private', 101: 'the owner blocks embedding', 150: 'the owner blocks embedding', 153: 'YouTube rejected the embed (no referrer sent)' }[info];
+        note(v.kind === 'youtube' ? 'YouTube could not play this video' + (info ? ` (error ${info}${why ? ': ' + why : ''})` : '') : 'Video had a problem loading');
+      }
       else sync.local(e);
     };
     cur = v.kind === 'youtube' ? new YouTubePlayer($('#stage'), v, emit) : new NativePlayer($('#stage'), v, emit);
@@ -348,7 +356,7 @@ function connect(creds, fail) {
       const up = () => { rz.classList.remove('drag'); rz.removeEventListener('pointermove', move); rz.removeEventListener('pointerup', up); try { localStorage.chatw = chatW; } catch {} };
       rz.addEventListener('pointermove', move); rz.addEventListener('pointerup', up);
     };
-    $('#lf').onsubmit = e => { e.preventDefault(); const u = $('#url').value.trim(); if (u) { sock.emit('load', u); $('#url').value = ''; } };
+    $('#lf').onsubmit = e => { e.preventDefault(); const u = $('#url').value.trim(); if (u && !canCtl()) return note('Only the host can load videos in this room (host-only mode).'); if (u) { sock.emit('load', u); $('#url').value = ''; } };
     $('#cf').onsubmit = e => {
       e.preventDefault(); const t = $('#msg').value.trim();
       if (editingId) {
@@ -415,7 +423,7 @@ function connect(creds, fail) {
   sock.on('connect', () => {
     sync.clock().then(() => sync.apply());
     sock.emit('join', creds, res => {
-      if (res.error) { if (!built) { fail(res.error); sock.close(); } else note('Disconnected: ' + res.error); return; }
+      if (res.error) { if (!built) { sock.close(); window.__mpSock = null; fail(res.error); } else note('Disconnected: ' + res.error); return; }
       Object.entries(res.seen || {}).forEach(([u, v]) => seenMap.set(u, v));
       if (!built) build(res); else { me = res.you; loadHistory(res.chat); }   // re-sync history after a reconnect
     });
@@ -451,11 +459,12 @@ function connect(creds, fail) {
     if (m.deleted && editingId === m.id) { setEdit(null); $('#msg').value = ''; }
     if (m.deleted && replyId === m.id) setReply(null);
   });
-  sock.on('connect_error', () => { if (!built) fail('Having trouble connecting, retrying...'); });
+  sock.on('connect_error', () => { if (!built && status) status('Having trouble connecting, retrying...'); });
   sock.on('seen', ({ uid, upTo }) => { seenMap.set(uid, upTo); renderSeen(); });
   sock.on('reaction', ({ id, reactions }) => { const e = msgs.get(id); if (e) { e.m.reactions = reactions; renderReactions(e.m, e.node.rx); } });
   sock.on('typing', p => { typers.set(p.uid, { name: p.name, exp: Date.now() + 4000 }); renderTyping(); });
   sock.on('error', e => note((e && e.message) || 'Something went wrong'));
   sock.on('newpw', pw => { localStorage.setItem('rp:' + creds.roomId, pw); creds.password = pw; if ($('#pwshow')) $('#pwshow').textContent = pw; note('User removed. New room password: ' + pw); });
+  sock.on('replaced', () => { leaving = true; window.__mpSock = null; sock.close(); app.innerHTML = '<div class="card"><h1>Opened in another tab</h1><p>This room was opened in another tab or window of this browser, so this one was disconnected. Each person needs their own browser (or a private window).</p><button onclick="location.reload()">Use it here instead</button></div>'; });
   sock.on('kicked', () => { leaving = true; app.innerHTML = '<div class="card"><h1>You were removed from the room</h1></div>'; sock.close(); });
 }
